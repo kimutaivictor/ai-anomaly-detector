@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Anomaly Detection Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen font-sans">
+
+    <div class="container mx-auto px-4 py-8 max-w-4xl">
+        <header class="mb-10 text-center">
+            <h1 class="text-4xl font-extrabold text-blue-500 mb-2">AI Anomaly Detection System</h1>
+            <p class="text-gray-400">Input metrics to test the AI model and trigger phone notifications.</p>
+        </header>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            <div class="bg-gray-800 p-6 rounded-xl shadow-lg border border-gray-700 col-span-1">
+                <h2 class="text-xl font-bold mb-4 text-gray-200">Send New Metric</h2>
+                <form id="dataForm" class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-400 mb-1">Data Value (e.g., 0-100)</label>
+                        <input type="number" step="any" id="metricValue" required 
+                            class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" 
+                            placeholder="e.g. 52.5">
+                    </div>
+                    <button type="submit" 
+                        class="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold py-2 px-4 rounded-lg transition duration-200">
+                        Analyze Point
+                    </button>
+                </form>
+                
+                <div class="mt-6 pt-4 border-t border-gray-700">
+                    <span class="text-xs text-gray-400 block mb-2">Quick Test Presets:</span>
+                    <div class="flex gap-2">
+                        <button onclick="document.getElementById('metricValue').value=51; document.getElementById('dataForm').requestSubmit();" class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">Normal (51)</button>
+                        <button onclick="document.getElementById('metricValue').value=98; document.getElementById('dataForm').requestSubmit();" class="text-xs bg-red-900 text-red-200 hover:bg-red-800 px-2 py-1 rounded">Anomaly (98)</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-gray-800 p-6 rounded-xl shadow-lg border border-gray-700 col-span-2">
+                <h2 class="text-xl font-bold mb-4 text-gray-200">Live Telemetry Feed</h2>
+                <div class="relative h-48 w-full">
+                    <canvas id="anomalyChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-gray-800 p-6 rounded-xl shadow-lg border border-gray-700">
+            <h2 class="text-xl font-bold mb-4 text-gray-200">Real-time Activity Logs</h2>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="border-b border-gray-700 text-gray-400 text-sm">
+                            <th class="pb-2">Timestamp</th>
+                            <th class="pb-2">Value</th>
+                            <th class="pb-2">AI Assessment</th>
+                            <th class="pb-2">Alert Dispatched</th>
+                        </tr>
+                    </thead>
+                    <tbody id="logTableBody" class="text-sm divide-y divide-gray-700">
+                        </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Setup Chart.js
+        const ctx = document.getElementById('anomalyChart').getContext('2d');
+        const dataHistory = [];
+        const labelHistory = [];
+        const pointColors = [];
+
+        const anomalyChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labelHistory,
+                datasets: [{
+                    label: 'Metric Value',
+                    data: dataHistory,
+                    borderColor: '#3b82f6',
+                    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                    segment: {
+                        borderColor: ctx => ctx.p0.options.backgroundColor // Dynamic line colors
+                    },
+                    pointBackgroundColor: pointColors,
+                    pointRadius: 6,
+                    tension: 0.2
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: { grid: { color: '#374151' }, ticks: { color: '#9ca3af' } },
+                    x: { grid: { color: '#374151' }, ticks: { color: '#9ca3af' } }
+                }
+            }
+        });
+
+        // Form Submit Handler
+        document.getElementById('dataForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const valInput = document.getElementById('metricValue');
+            const value = valInput.value;
+            valInput.value = ''; // Clear input
+
+            // POST to backend API
+            try {
+                const response = await fetch('/api/analyze', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ value: value })
+                });
+                const result = await response.json();
+
+                if (result.status === 'success') {
+                    updateDashboard(result.value, result.is_anomaly);
+                } else {
+                    alert('Error: ' + result.error);
+                }
+            } catch (err) {
+                console.error("API communications failed:", err);
+            }
+        });
+
+        function updateDashboard(value, isAnomaly) {
+            const timeStr = new Date().toLocaleTimeString();
+            
+            // 1. Update Chart Array data
+            labelHistory.push(timeStr);
+            dataHistory.push(value);
+            pointColors.push(isAnomaly ? '#ef4444' : '#3b82f6'); // Red for anomaly, blue for normal
+            
+            if(labelHistory.length > 10) { // Cap chart window at last 10 points
+                labelHistory.shift();
+                dataHistory.shift();
+                pointColors.shift();
+            }
+            anomalyChart.update();
+
+            // 2. Insert into HTML Log Table
+            const tbody = document.getElementById('logTableBody');
+            const row = document.createElement('tr');
+            row.className = isAnomaly ? 'bg-red-950/40 text-red-200' : 'hover:bg-gray-700/30';
+            
+            row.innerHTML = `
+                <td class="py-3">${timeStr}</td>
+                <td class="py-3 font-semibold">${value}</td>
+                <td class="py-3">
+                    <span class="px-2 py-0.5 text-xs font-bold rounded-full ${isAnomaly ? 'bg-red-500/20 text-red-400 border border-red-500/30' : 'bg-green-500/20 text-green-400 border border-green-500/30'}">
+                        ${isAnomaly ? '🚨 ANOMALY' : '✅ NORMAL'}
+                    </span>
+                </td>
+                <td class="py-3 text-xs text-gray-400">${isAnomaly ? '📱 SMS/Email Sent' : '—'}</td>
+            `;
+            tbody.insertBefore(row, tbody.firstChild); // Add to top of list
+        }
+    </script>
+</body>
+</html>
